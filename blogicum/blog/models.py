@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import models
+from django.utils import timezone
 
 User = get_user_model()
 
@@ -62,6 +63,27 @@ class Location(PublishedModel):
         return self.name[:TITLE_PREVIEW_LENGTH]
 
 
+class PostQuerySet(models.QuerySet):
+    def with_related_data(self):
+        return self.select_related('category', 'location', 'author')
+
+    def published(self):
+        return self.filter(
+            is_published=True,
+            category__is_published=True,
+            pub_date__lte=timezone.now(),
+        )
+
+
+class PublishedPostManager(models.Manager):
+    def get_queryset(self):
+        return (
+            PostQuerySet(self.model, using=self._db)
+            .with_related_data()
+            .published()
+        )
+
+
 class Post(PublishedModel):
     title = models.CharField(
         max_length=MAX_TITLE_LENGTH,
@@ -96,10 +118,14 @@ class Post(PublishedModel):
         verbose_name='Категория'
     )
 
-    class Meta:
+    objects = PostQuerySet.as_manager()
+    published = PublishedPostManager()
+
+    class Meta(PublishedModel.Meta):
         verbose_name = 'публикация'
         verbose_name_plural = 'Публикации'
         ordering = ('-pub_date',)
+        default_related_name = 'posts'
 
     def __str__(self):
         return self.title[:TITLE_PREVIEW_LENGTH]
